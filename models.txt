@@ -1,0 +1,9 @@
+[
+  'pageInternal',
+  'paramsInternal',
+  'requestInternal',
+  'nameInternal',
+  'sdkHttpResponseInternal',
+  'idxInternal',
+  'pageInternalSize'
+]
