@@ -1,0 +1,300 @@
+/**
+ * iOS Safari Optimizations for AI Pharmacy Scanner
+ * Handles notch/safe areas, touch interactions, and viewport fixes
+ */
+
+/* ============================================
+   Safe Area Insets (Notch Support)
+   ============================================ */
+
+:root {
+  --safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --safe-area-inset-right: env(safe-area-inset-right, 0px);
+  --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-inset-left: env(safe-area-inset-left, 0px);
+}
+
+/* Apply safe area to full-screen elements */
+html,
+body {
+  width: 100%;
+  height: 100%;
+  position: fixed;
+  top: 0;
+  left: 0;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Prevent overscroll bounce on iOS */
+body {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ============================================
+   Viewport & Layout Fixes
+   ============================================ */
+
+/* Prevent zoom on input focus in Safari */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+/* Fix 100vh on mobile (accounts for address bar) */
+.viewport-height {
+  height: 100vh;
+  height: 100dvh; /* Dynamic viewport height */
+}
+
+/* Safe area padding for notch devices */
+.safe-area-top {
+  padding-top: max(1rem, var(--safe-area-inset-top));
+}
+
+.safe-area-bottom {
+  padding-bottom: max(1rem, var(--safe-area-inset-bottom));
+}
+
+.safe-area-left {
+  padding-left: max(1rem, var(--safe-area-inset-left));
+}
+
+.safe-area-right {
+  padding-right: max(1rem, var(--safe-area-inset-right));
+}
+
+.safe-area-all {
+  padding: max(1rem, var(--safe-area-inset-top))
+    max(1rem, var(--safe-area-inset-right))
+    max(1rem, var(--safe-area-inset-bottom))
+    max(1rem, var(--safe-area-inset-left));
+}
+
+/* ============================================
+   Touch Target Optimization
+   ============================================ */
+
+/* Ensure minimum 44x44pt touch targets (Apple HIG) */
+button,
+a,
+input[type="checkbox"],
+input[type="radio"],
+[role="button"],
+[role="link"],
+[role="menuitem"],
+[role="tab"] {
+  min-height: 44px;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Add visual feedback for touch interactions */
+button,
+a,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.15s ease-out, transform 0.15s ease-out;
+}
+
+button:active,
+a:active,
+[role="button"]:active {
+  opacity: 0.7;
+}
+
+/* ============================================
+   Input & Form Optimizations
+   ============================================ */
+
+/* Prevent iOS input zoom */
+input[type="text"],
+input[type="email"],
+input[type="tel"],
+input[type="number"],
+input[type="password"],
+textarea,
+select {
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+/* Remove iOS default styling from inputs */
+input[type="text"],
+input[type="email"],
+input[type="tel"],
+input[type="number"],
+input[type="password"],
+textarea {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: transparent;
+  border: 1px solid currentColor;
+}
+
+/* Custom select dropdown styling */
+select {
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 20px;
+  padding-right: 32px;
+}
+
+/* ============================================
+   Camera & Video Optimization
+   ============================================ */
+
+/* Optimize video element for iOS */
+video {
+  -webkit-playsinline: true;
+  playsinline: true;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Webcam container optimization */
+.webcam-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.webcam-container video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ============================================
+   Scrolling & Momentum
+   ============================================ */
+
+/* Enable momentum scrolling on iOS */
+.scrollable {
+  -webkit-overflow-scrolling: touch;
+  overflow-y: auto;
+}
+
+/* Prevent scroll bouncing at edges */
+.no-bounce {
+  overscroll-behavior: contain;
+}
+
+/* ============================================
+   Status Bar & Navigation
+   ============================================ */
+
+/* Adjust for notch on iPhone 12+ */
+@supports (padding: max(0px)) {
+  body {
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  /* Bottom navigation with safe area */
+  .bottom-nav {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  /* Full-screen elements */
+  .fullscreen {
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* ============================================
+   Text & Typography
+   ============================================ */
+
+/* Prevent text selection on interactive elements */
+button,
+[role="button"],
+a,
+[role="link"] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Optimize text rendering */
+body {
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+
+/* ============================================
+   Orientation Lock
+   ============================================ */
+
+/* Lock to portrait on mobile */
+@media (max-width: 768px) {
+  html {
+    orientation: portrait;
+  }
+}
+
+/* ============================================
+   Accessibility Enhancements
+   ============================================ */
+
+/* High contrast mode support */
+@media (prefers-contrast: more) {
+  button,
+  a,
+  input {
+    border-width: 2px;
+  }
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  body {
+    background-color: #000;
+    color: #fff;
+  }
+}
+
+/* ============================================
+   Print Styles
+   ============================================ */
+
+@media print {
+  body {
+    background: white;
+    color: black;
+  }
+
+  button,
+  [role="button"] {
+    display: none;
+  }
+}

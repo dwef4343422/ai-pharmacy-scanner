@@ -13,7 +13,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
         workbox: {
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024 // 10MB
+          maximumFileSizeToCacheInBytes: 50 * 1024 * 1024 // 50MB to support ONNX WASM models
         },
         manifest: {
           name: 'Inventory Scanner',
