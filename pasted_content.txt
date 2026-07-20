@@ -1,0 +1,865 @@
+# AI Pharmacy Scanner - Project Handoff Document
+
+**Project Version:** 0a445ff9 (Latest Checkpoint)  
+**Date:** July 18, 2026  
+**Status:** ~70% Complete - Core Infrastructure & UI Built, Integration Work Remaining
+
+---
+
+## 1. Project Overview
+
+### What Is This Project?
+
+The **AI Pharmacy Scanner** is an elegant, production-ready Progressive Web App (PWA) designed for pharmacists to scan, identify, and manage medicine/package inventory using real-time AI inference. The app runs entirely in modern mobile browsers with full offline support.
+
+### Problem It Solves
+
+- **Manual Inventory Counting:** Pharmacists currently count inventory manually, which is time-consuming and error-prone
+- **Package Identification:** Quickly identifying medicines from physical packages is tedious
+- **Data Management:** Organizing and exporting scan data is cumbersome
+- **Offline Access:** Pharmacies need tools that work without internet connectivity
+
+### Intended Users
+
+- Pharmacists and pharmacy technicians
+- Hospital pharmacy managers
+- Clinic inventory coordinators
+- Medical warehouse staff
+
+### Technology Stack
+
+| Layer | Technology |
+|-------|-----------|
+| **Frontend** | React 19, TypeScript, Tailwind CSS 4 (OKLCH), shadcn/ui |
+| **Backend** | Node.js, Express 4, tRPC 11 |
+| **Database** | MySQL (via Drizzle ORM) |
+| **Authentication** | Manus OAuth |
+| **AI/ML** | YOLO ONNX (onnxruntime-web), ByteTrack, Tesseract.js, Fuse.js |
+| **Cloud Fallback** | Google Gemini 1.5 Flash |
+| **Storage** | S3 (via Manus storage proxy) |
+| **PWA** | Service Worker, Web Manifest |
+| **Package Manager** | pnpm |
+
+### Overall Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      FRONTEND (React 19)                    │
+├─────────────────────────────────────────────────────────────┤
+│  Pages: Scanner, Inventory, Dashboard, Reports, Settings    │
+│  Components: BottomTabNav, ReviewDrawer, UI Library         │
+│  State: tRPC (server), Local state (client)                 │
+├─────────────────────────────────────────────────────────────┤
+│            AI/ML PIPELINE (Client-Side, On-Device)          │
+├─────────────────────────────────────────────────────────────┤
+│  YOLO ONNX → ByteTrack → Tesseract OCR → Fuse.js Matching   │
+│  (Real-time frame processing at 30ms target)                │
+├─────────────────────────────────────────────────────────────┤
+│              BACKEND (Node.js + Express + tRPC)             │
+├─────────────────────────────────────────────────────────────┤
+│  Routers: medicine, scan, inventory, export, gemini         │
+│  Database: MySQL (medicines, scans, inventory, datasets)    │
+│  Storage: S3 (frames, exports, datasets)                    │
+├─────────────────────────────────────────────────────────────┤
+│         CLOUD SERVICES & INTEGRATIONS                       │
+├─────────────────────────────────────────────────────────────┤
+│  Gemini 1.5 Flash (fallback identification)                 │
+│  Google Cloud Storage (optional large exports)              │
+│  Manus OAuth (authentication)                               │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. Current Project State
+
+### Completed Features
+
+#### ✅ Phase 1: Architecture & Design System
+- **Status:** COMPLETE
+- **Files Modified:** `ARCHITECTURE.md`, `client/src/index.css`
+- **Details:**
+  - System architecture documented with all layers
+  - Database schema designed (medicines, scans, inventory_items, datasets, users)
+  - Design system with OKLCH color palette (light/dark modes)
+  - Tailwind CSS 4 configured with semantic color tokens
+  - Typography and spacing system defined
+- **Limitations:** Design spec is documented but not all CSS tokens are used consistently across all pages
+
+#### ✅ Phase 2: Core Infrastructure
+- **Status:** COMPLETE
+- **Files Modified:**
+  - `server/routers.ts` - Main tRPC router
+  - `server/pharmacy-routers.ts` - Feature-specific routers
+  - `server/pharmacy.ts` - Database query helpers
+  - `server/gemini.ts` - Gemini API integration
+  - `server/_core/env.ts` - Environment configuration
+  - `drizzle/schema.ts` - Database schema definition
+- **Details:**
+  - tRPC routers created for: medicine, scan, inventory, export, gemini
+  - Database schema applied with all required tables
+  - Gemini API integration ready (requires valid API key)
+  - Storage helpers configured for S3 uploads
+  - Drizzle ORM query builders implemented
+- **Limitations:** 
+  - Gemini API key must be provided via environment variables
+  - Export functionality is scaffolded but not fully implemented
+  - No actual medicine database seeded yet
+
+#### ✅ Phase 3: Live Camera Scanner
+- **Status:** MOSTLY COMPLETE (90%)
+- **Files Modified:**
+  - `client/src/pages/Scanner.tsx` - Main scanner page
+  - `client/src/lib/bytetrack.ts` - Multi-object tracker
+  - `client/src/lib/yolo-inference.ts` - YOLO ONNX inference
+  - `client/src/lib/ocr-pipeline.ts` - Tesseract.js OCR
+  - `client/src/pages/Home.tsx` - Landing page
+- **Details:**
+  - Live camera feed with getUserMedia API
+  - Canvas overlay for real-time bounding box rendering
+  - ByteTrack implementation with IoU-based deduplication
+  - YOLO ONNX inference pipeline (currently using mock detections)
+  - Tesseract.js OCR pipeline ready for text extraction
+  - Yellow (detecting) and green (confirmed) state visualization
+  - Robust camera permission error handling
+- **Limitations:**
+  - YOLO model not loaded (commented out in Scanner.tsx line ~54)
+  - Frame processing uses mock detections instead of real YOLO inference
+  - Performance optimization not completed (30ms target not verified)
+  - No actual model asset included in project
+
+#### ✅ Phase 5: Review Panel & Inventory Management
+- **Status:** COMPLETE (UI only)
+- **Files Modified:**
+  - `client/src/components/ReviewDrawer.tsx` - Bottom drawer component
+  - `client/src/pages/Inventory.tsx` - Inventory grid page
+  - `client/src/components/BottomTabNav.tsx` - Tab navigation
+- **Details:**
+  - ReviewDrawer component with editable fields (name, manufacturer, strength, location)
+  - Quantity adjustment with +/- buttons
+  - Inventory page with product grid and search
+  - Filter functionality across inventory items
+  - Beautiful card-based UI with responsive design
+- **Limitations:**
+  - ReviewDrawer not integrated into Scanner workflow
+  - Inventory page uses mock data (no backend connection)
+  - No actual commit-to-inventory workflow implemented
+  - Search filters local in-memory array only
+
+#### ✅ Phase 6: Dashboard & Reports
+- **Status:** COMPLETE (UI only)
+- **Files Modified:**
+  - `client/src/pages/Dashboard.tsx` - Metrics dashboard
+  - `client/src/pages/Reports.tsx` - Export page
+- **Details:**
+  - Dashboard with bento-style metric cards (total scanned, unique items, sessions, accuracy)
+  - Recent activity feed
+  - Reports page with CSV/JSON/Dataset export options
+  - Beautiful gradient cards and icons
+  - Responsive grid layout
+- **Limitations:**
+  - All metrics are hardcoded mock data
+  - Export buttons create dummy downloads only
+  - No real scan history integration
+  - Activity feed is static
+
+#### ✅ Phase 7: Settings & PWA (Partial)
+- **Status:** 70% COMPLETE
+- **Files Modified:**
+  - `client/src/pages/Settings.tsx` - Settings page
+  - `client/src/components/BottomTabNav.tsx` - Bottom navigation
+  - `client/index.html` - HTML template
+- **Details:**
+  - Settings page with Gemini API key input
+  - Camera device selection dropdown
+  - Confidence threshold slider (0-100%)
+  - Session management buttons
+  - Bottom tab navigation for all 5 main sections
+  - Mobile-first responsive design
+- **Limitations:**
+  - Settings not persisted to backend
+  - Camera device selection not wired to Scanner
+  - Confidence threshold not applied to YOLO/ByteTrack
+  - Service worker not implemented yet
+  - Web manifest not configured
+
+#### ✅ Phase 8: Polish & Testing (Partial)
+- **Status:** 30% COMPLETE
+- **Details:**
+  - Basic error handling for camera permissions
+  - Responsive Tailwind classes applied
+  - Mobile-optimized layouts
+- **Limitations:**
+  - No iPhone Safari-specific optimizations
+  - No service worker for offline support
+  - No web manifest for PWA installation
+  - No performance profiling completed
+  - No accessibility audit performed
+
+### Partially Complete Features
+
+#### ⚠️ Phase 4: OCR & Medicine Matching
+- **Status:** 20% COMPLETE
+- **Details:**
+  - Tesseract.js OCR pipeline created and ready
+  - Fuse.js installed for fuzzy search
+  - Gemini fallback API integrated
+- **Missing:**
+  - OCR not integrated into Scanner workflow
+  - Fuse.js fuzzy search not wired to medicine database
+  - Gemini fallback not triggered on ambiguous items
+  - No medicine database seeded
+  - No active learning dataset capture
+
+### Not Started Features
+
+#### ❌ Real YOLO Model Integration
+- YOLO ONNX model file not included
+- Model loading commented out in Scanner.tsx
+- Real frame inference not implemented (using mock data)
+
+#### ❌ PWA Offline Support
+- Service worker not created
+- Web manifest not configured
+- IndexedDB not set up for offline data
+- Cache strategy not implemented
+
+#### ❌ Backend Data Wiring
+- Inventory page not connected to `trpc.inventory.list()`
+- Dashboard not pulling real metrics
+- Reports page not listing actual scans
+- Export functionality not implemented
+
+#### ❌ Settings Persistence
+- Settings not saved to backend
+- Settings not applied to scanner runtime
+- Camera device enumeration not implemented
+
+#### ❌ Active Learning
+- Dataset export not implemented
+- Labeled image capture not wired
+- Correction workflow incomplete
+
+---
+
+## 3. Current Task
+
+### What Was Being Done
+
+When stopped, the task was:
+1. Integrating ReviewDrawer component into the Scanner page
+2. Adding click handlers to detected items to open the review drawer
+3. Wiring the commit-to-inventory workflow
+
+### Why
+
+To complete the core user workflow: detect → review → commit to inventory. This is the essential path that makes the app functional.
+
+### What Remains Unfinished
+
+The ReviewDrawer integration was partially started:
+- ReviewDrawer component created and ready
+- State variables added to Scanner.tsx
+- Click handlers not yet wired to detected items
+- Commit workflow not connected to backend
+
+### Blockers & Assumptions
+
+1. **YOLO Model:** No actual YOLO ONNX model file is included. Next agent needs to either:
+   - Download YOLOv8n.onnx from Ultralytics
+   - Place it in `client/public/models/`
+   - Update Scanner.tsx to load it
+
+2. **Medicine Database:** No seed data. Next agent should:
+   - Create a sample medicines table with ~100 common medicines
+   - Or implement a CSV import feature
+
+3. **Gemini API Key:** Must be provided via `GEMINI_API_KEY` environment variable
+   - Test with: `npm test` (gemini.test.ts)
+
+4. **S3 Storage:** Already configured via Manus storage proxy
+   - No additional setup needed
+
+---
+
+## 4. Next Steps (Prioritized)
+
+### Phase A: Complete Core Workflow (1-2 sessions)
+**Goal:** Make the scanner fully functional end-to-end
+
+1. **Wire ReviewDrawer to Scanner**
+   - Files: `client/src/pages/Scanner.tsx`, `client/src/components/ReviewDrawer.tsx`
+   - Add click handlers to detected items
+   - Open drawer on item click
+   - Pass detection data to drawer
+   - Expected: Users can click detected items and edit details
+
+2. **Implement Commit-to-Inventory**
+   - Files: `server/pharmacy-routers.ts`, `client/src/pages/Scanner.tsx`
+   - Create `trpc.inventory.create()` endpoint
+   - Wire ReviewDrawer.onCommit to backend
+   - Save to inventory_items table
+   - Expected: Committed items appear in Inventory page
+
+3. **Load Real YOLO Model**
+   - Files: `client/src/lib/yolo-inference.ts`, `client/src/pages/Scanner.tsx`
+   - Download YOLOv8n.onnx model
+   - Place in `client/public/models/yolov8n.onnx`
+   - Uncomment model loading in Scanner.tsx
+   - Replace mock detections with real inference
+   - Expected: Real package detection in live feed
+
+### Phase B: Backend Data Integration (1-2 sessions)
+**Goal:** Wire all pages to real backend data
+
+4. **Connect Inventory Page**
+   - Files: `client/src/pages/Inventory.tsx`, `server/pharmacy-routers.ts`
+   - Implement `trpc.inventory.list()` with filtering
+   - Wire page to fetch real inventory
+   - Expected: Inventory page shows actual scanned items
+
+5. **Connect Dashboard**
+   - Files: `client/src/pages/Dashboard.tsx`, `server/pharmacy-routers.ts`
+   - Create `trpc.dashboard.stats()` endpoint
+   - Query real metrics from database
+   - Expected: Dashboard shows real-time metrics
+
+6. **Connect Reports**
+   - Files: `client/src/pages/Reports.tsx`, `server/pharmacy-routers.ts`
+   - Implement CSV/JSON export endpoints
+   - Wire export buttons to backend
+   - Expected: Users can download real scan data
+
+### Phase C: PWA & Offline Support (1 session)
+**Goal:** Add offline capability and PWA features
+
+7. **Create Service Worker**
+   - Files: `client/public/sw.js`, `client/index.html`
+   - Implement cache-first strategy
+   - Cache static assets and API responses
+   - Expected: App works offline for previously loaded data
+
+8. **Create Web Manifest**
+   - Files: `client/public/manifest.json`
+   - Configure app name, icons, theme colors
+   - Expected: "Add to Home Screen" works on iOS
+
+9. **Setup IndexedDB**
+   - Files: `client/src/lib/db.ts` (new)
+   - Store inventory locally
+   - Sync when online
+   - Expected: Offline inventory persistence
+
+### Phase D: Settings & Configuration (1 session)
+**Goal:** Make settings functional
+
+10. **Persist Settings**
+    - Files: `client/src/pages/Settings.tsx`, `server/pharmacy-routers.ts`
+    - Save to database or localStorage
+    - Create `trpc.settings.update()` endpoint
+    - Expected: Settings persist across sessions
+
+11. **Apply Settings to Scanner**
+    - Files: `client/src/pages/Scanner.tsx`, `client/src/lib/bytetrack.ts`
+    - Read confidence threshold from settings
+    - Apply to ByteTrack configuration
+    - Apply to YOLO confidence filtering
+    - Expected: Threshold slider actually affects detection
+
+### Phase E: Medicine Matching & Fallback (1 session)
+**Goal:** Implement OCR and Gemini fallback
+
+12. **Integrate OCR Pipeline**
+    - Files: `client/src/pages/Scanner.tsx`, `client/src/lib/ocr-pipeline.ts`
+    - Extract text from detected regions
+    - Pass to ReviewDrawer as suggestion
+    - Expected: OCR text appears in review drawer
+
+13. **Implement Fuse.js Matching**
+    - Files: `client/src/lib/medicine-search.ts` (new), `server/pharmacy.ts`
+    - Load medicine database into Fuse index
+    - Match OCR text against medicines
+    - Suggest matches in ReviewDrawer
+    - Expected: Medicine suggestions appear in drawer
+
+14. **Wire Gemini Fallback**
+    - Files: `server/gemini.ts`, `server/pharmacy-routers.ts`
+    - Create `trpc.gemini.identify()` endpoint
+    - Call on ambiguous matches
+    - Return structured identification
+    - Expected: Fallback works when Fuse confidence low
+
+### Phase F: Polish & Testing (1 session)
+**Goal:** Optimize and finalize
+
+15. **iPhone Safari Optimization**
+    - Add `playsInline` to video element
+    - Handle safe-area insets
+    - Test on actual iPhone
+    - Expected: App works perfectly on iOS
+
+16. **Performance Optimization**
+    - Profile frame processing time
+    - Optimize YOLO inference
+    - Reduce canvas redraws
+    - Expected: 30ms target achieved
+
+17. **Error Handling & Edge Cases**
+    - Handle network failures
+    - Handle missing camera
+    - Handle invalid medicine data
+    - Expected: Graceful degradation
+
+---
+
+## 5. Technical Notes
+
+### Folder Structure
+
+```
+/home/ubuntu/ai-pharmacy-scanner/
+├── client/                          # React frontend
+│   ├── src/
+│   │   ├── pages/                   # Page components
+│   │   │   ├── Scanner.tsx          # Live camera scanner
+│   │   │   ├── Inventory.tsx        # Inventory grid
+│   │   │   ├── Dashboard.tsx        # Metrics dashboard
+│   │   │   ├── Reports.tsx          # Export page
+│   │   │   ├── Settings.tsx         # Configuration
+│   │   │   ├── Home.tsx             # Landing page
+│   │   │   └── NotFound.tsx         # 404 page
+│   │   ├── components/
+│   │   │   ├── BottomTabNav.tsx     # Mobile navigation
+│   │   │   ├── ReviewDrawer.tsx     # Review panel (bottom drawer)
+│   │   │   ├── ui/                  # shadcn/ui components
+│   │   │   └── [other components]
+│   │   ├── lib/
+│   │   │   ├── bytetrack.ts         # Multi-object tracker
+│   │   │   ├── yolo-inference.ts    # YOLO ONNX pipeline
+│   │   │   ├── ocr-pipeline.ts      # Tesseract.js OCR
+│   │   │   ├── trpc.ts              # tRPC client
+│   │   │   └── utils.ts
+│   │   ├── App.tsx                  # Main app router
+│   │   ├── main.tsx                 # React entry point
+│   │   └── index.css                # Global styles (OKLCH theme)
+│   ├── public/
+│   │   ├── sw.js                    # Service worker (not complete)
+│   │   ├── manifest.json            # PWA manifest (not created)
+│   │   └── models/                  # AI models (empty - needs YOLO)
+│   └── index.html
+├── server/
+│   ├── routers.ts                   # Main tRPC router
+│   ├── pharmacy-routers.ts          # Feature routers
+│   ├── pharmacy.ts                  # Database helpers
+│   ├── gemini.ts                    # Gemini API client
+│   ├── gemini.test.ts               # Gemini API test
+│   ├── db.ts                        # Database initialization
+│   ├── storage.ts                   # S3 storage helpers
+│   └── _core/                       # Framework internals
+├── drizzle/
+│   ├── schema.ts                    # Database schema
+│   ├── migrations/                  # SQL migrations
+│   └── relations.ts
+├── shared/
+│   ├── const.ts                     # Shared constants
+│   └── types.ts                     # Shared types
+├── ARCHITECTURE.md                  # System design
+├── HANDOFF.md                       # This file
+├── todo.md                          # Task tracking
+├── package.json
+├── tsconfig.json
+└── vite.config.ts
+```
+
+### Important Configuration
+
+**Environment Variables Required:**
+```bash
+DATABASE_URL=mysql://user:pass@host/db
+JWT_SECRET=your-secret-key
+VITE_APP_ID=manus-app-id
+OAUTH_SERVER_URL=https://api.manus.im
+VITE_OAUTH_PORTAL_URL=https://login.manus.im
+OWNER_OPEN_ID=owner-id
+OWNER_NAME=owner-name
+GEMINI_API_KEY=your-gemini-api-key  # REQUIRED for fallback
+BUILT_IN_FORGE_API_URL=https://forge.manus.im
+BUILT_IN_FORGE_API_KEY=forge-key
+VITE_FRONTEND_FORGE_API_KEY=frontend-key
+VITE_FRONTEND_FORGE_API_URL=https://forge.manus.im
+```
+
+**Key Files to NOT Modify:**
+- `server/_core/` - Framework internals
+- `client/src/components/ui/` - shadcn/ui library
+- `package.json` - Use `pnpm add` for new packages
+- `tsconfig.json` - Already configured correctly
+
+### Database Schema
+
+**medicines Table:**
+```sql
+id (INT, PK), name, manufacturer, activeIngredient, strength, 
+dosageForm, barcode (UNIQUE), packaging (JSON), createdAt
+```
+
+**scans Table:**
+```sql
+id (INT, PK), userId (FK), medicineId (FK), detectedName, confidence,
+rawFrame (BLOB), boundingBox (JSON), ocrText, geminiUsed, 
+correctedName, correctedManufacturer, quantity, location, 
+sessionId, createdAt
+```
+
+**inventory_items Table:**
+```sql
+id (INT, PK), medicineId (FK), quantity, location, lastUpdated, 
+lastScannedBy (FK), notes
+```
+
+**datasets Table:**
+```sql
+id (INT, PK), userId (FK), frame (LONGBLOB), boundingBoxes (JSON),
+ocrText, labels (JSON), correctionMade, createdAt
+```
+
+**users Table:**
+```sql
+id (INT, PK), openId (VARCHAR, UNIQUE), name, email, loginMethod,
+role (ENUM: admin/user), createdAt, updatedAt, lastSignedIn
+```
+
+### APIs & tRPC Routers
+
+**medicine Router:**
+- `medicine.list()` - Get all medicines
+- `medicine.search(query)` - Fuzzy search medicines
+
+**scan Router:**
+- `scan.create(data)` - Save scan result
+- `scan.list()` - Get scan history
+- `scan.getBySession(sessionId)` - Get scans from session
+
+**inventory Router:**
+- `inventory.list()` - Get current inventory
+- `inventory.create(data)` - Add item to inventory
+- `inventory.update(id, data)` - Update item count
+- `inventory.delete(id)` - Remove item
+
+**export Router:**
+- `export.csv()` - Generate CSV export
+- `export.json()` - Generate JSON export
+- `export.dataset()` - Export labeled dataset
+
+**gemini Router:**
+- `gemini.identify(image, ocrText)` - Identify medicine via Gemini
+
+### OCR Pipeline
+
+**Tesseract.js Integration:**
+```typescript
+// Location: client/src/lib/ocr-pipeline.ts
+const pipeline = createOCRPipeline();
+await pipeline.initialize();
+const text = await pipeline.extractText(imageData);
+```
+
+**Usage in Scanner:**
+- Extract text from detected bounding boxes
+- Pass to ReviewDrawer as OCR suggestion
+- Use for Fuse.js medicine matching
+
+### AI Models
+
+**YOLO ONNX:**
+- Model: YOLOv8n (nano - smallest/fastest)
+- Location: `client/public/models/yolov8n.onnx` (NOT INCLUDED)
+- Runtime: onnxruntime-web
+- Input: 640x640 RGB image
+- Output: Bounding boxes + confidence scores
+- Target: 30ms per frame on mobile
+
+**ByteTrack:**
+- Implementation: `client/src/lib/bytetrack.ts`
+- Purpose: Deduplication across frames
+- IoU Threshold: 0.3 (configurable)
+- Confirmation Frames: 2 (configurable)
+- Output: Persistent track IDs
+
+**Tesseract.js:**
+- Language: English (default)
+- Worker: Web Worker (non-blocking)
+- Output: Extracted text + confidence
+
+**Fuse.js:**
+- Index: Medicine database
+- Threshold: 0.4 (configurable)
+- Keys: name, manufacturer, strength
+- Output: Ranked matches
+
+### Authentication
+
+**Manus OAuth:**
+- Callback: `/api/oauth/callback`
+- Session Cookie: `__session`
+- Protected Routes: All pages except Home
+- User Context: Available in `ctx.user` in tRPC procedures
+
+**Protected Procedures:**
+```typescript
+protectedProcedure.use(({ ctx, next }) => {
+  if (!ctx.user) throw new TRPCError({ code: 'UNAUTHORIZED' });
+  return next({ ctx });
+});
+```
+
+### Deployment Configuration
+
+**Current:** Manus WebDev (Autoscale/Serverless)
+- Runtime: Node.js 22
+- Memory: 512 MB
+- CPU: 1 vCPU
+- Timeout: 180s
+- Cold starts: Acceptable
+
+**Build:**
+```bash
+pnpm build  # Outputs to dist/
+```
+
+**Start:**
+```bash
+pnpm start  # Runs dist/index.js
+```
+
+### Known Bugs
+
+1. **YOLO Model Not Loaded**
+   - Scanner.tsx line 54: Model loading commented out
+   - Using mock detections instead
+   - Fix: Download model, uncomment line, test
+
+2. **ReviewDrawer Not Integrated**
+   - Component created but not mounted in Scanner
+   - Click handlers not wired
+   - Fix: Add click handlers to detected items
+
+3. **Settings Not Persisted**
+   - Settings page UI only
+   - Changes not saved to backend
+   - Fix: Implement `trpc.settings.update()`
+
+4. **Inventory Page Shows Mock Data**
+   - No backend connection
+   - Fix: Wire to `trpc.inventory.list()`
+
+5. **Dashboard Metrics Hardcoded**
+   - All numbers are static
+   - Fix: Query real data from database
+
+### Performance Issues
+
+1. **Frame Processing:** Currently using mock detections (instant)
+   - Real YOLO inference will add ~30ms per frame
+   - May need optimization for older devices
+
+2. **OCR Performance:** Tesseract.js is slow (~500-1000ms per image)
+   - Consider running only on confirmed detections
+   - Or implement debouncing
+
+3. **Canvas Rendering:** Redrawing on every frame
+   - May impact battery life on mobile
+   - Consider requestIdleCallback for non-critical updates
+
+### Security Concerns
+
+1. **GEMINI_API_KEY Exposure:**
+   - Currently passed via environment variables
+   - Ensure it's never logged or exposed in frontend
+   - Use backend-only for API calls
+
+2. **S3 Presigned URLs:**
+   - Storage proxy handles signing
+   - Ensure URLs have expiration set
+
+3. **User Data:**
+   - Scans include raw frames (BLOB)
+   - Ensure GDPR compliance for data retention
+   - Implement data deletion policies
+
+4. **OCR Data:**
+   - OCR text stored in database
+   - May contain sensitive medicine info
+   - Implement access controls
+
+---
+
+## 6. Development Guidelines
+
+### Coding Conventions
+
+**TypeScript:**
+- Use strict mode (enabled in tsconfig.json)
+- Define interfaces for all data structures
+- Use `type` for unions, `interface` for objects
+- Avoid `any` - use `unknown` if necessary
+
+**React:**
+- Functional components only
+- Use hooks (useState, useEffect, useRef, etc.)
+- Extract custom hooks to `client/src/hooks/`
+- Use React Query (tRPC) for server state
+
+**tRPC:**
+- Define procedures in `server/routers.ts` or feature files
+- Use `publicProcedure` or `protectedProcedure`
+- Input validation with Zod
+- Return typed responses
+
+**Styling:**
+- Use Tailwind CSS utilities only
+- Respect OKLCH color tokens from `index.css`
+- Use semantic color names: `text-foreground`, `bg-background`
+- Mobile-first responsive design
+
+**File Organization:**
+- Pages in `client/src/pages/`
+- Reusable components in `client/src/components/`
+- Utilities in `client/src/lib/`
+- Server logic in `server/`
+- Tests alongside source files (`.test.ts`)
+
+### Existing Architecture Patterns
+
+**tRPC Router Pattern:**
+```typescript
+// server/routers.ts
+export const appRouter = router({
+  feature: router({
+    list: publicProcedure.query(async ({ ctx }) => { ... }),
+    create: protectedProcedure.input(z.object({ ... })).mutation(async ({ ctx, input }) => { ... }),
+  }),
+});
+```
+
+**React Component Pattern:**
+```typescript
+// client/src/pages/Feature.tsx
+export default function Feature() {
+  const { data, isLoading } = trpc.feature.list.useQuery();
+  const mutation = trpc.feature.create.useMutation();
+  
+  return <div>...</div>;
+}
+```
+
+**Database Query Pattern:**
+```typescript
+// server/pharmacy.ts
+export async function getInventory(userId: number) {
+  const db = await getDb();
+  return db.select().from(inventory_items).where(eq(inventory_items.userId, userId));
+}
+```
+
+### Components That Should NOT Be Rewritten
+
+- **All shadcn/ui components** in `client/src/components/ui/` - These are library components
+- **DashboardLayout** - Pre-built layout component (not used in this project)
+- **AIChatBox** - Pre-built chat component (not used in this project)
+- **Map** - Pre-built maps component (not used in this project)
+- **Framework internals** in `server/_core/` - OAuth, context, Vite bridge
+
+### Areas That Need Refactoring
+
+1. **Scanner.tsx** - Currently 350+ lines
+   - Extract frame processing to separate hook
+   - Extract canvas rendering to separate component
+   - Extract detection logic to separate module
+
+2. **ReviewDrawer.tsx** - Form state management
+   - Consider using React Hook Form for complex forms
+   - Add validation with Zod
+
+3. **Pharmacy routers** - Mix of concerns
+   - Separate database queries from API logic
+   - Create dedicated query builders
+
+### Areas That Are Stable
+
+- **tRPC setup** - Framework integration complete
+- **Database schema** - Designed and applied
+- **Authentication** - Manus OAuth working
+- **UI components** - shadcn/ui library solid
+- **Styling system** - OKLCH theme working
+- **Storage proxy** - S3 integration ready
+
+---
+
+## 7. Resume Instructions
+
+### For the Next AI Agent
+
+You are continuing the **AI Pharmacy Scanner** PWA project. The core infrastructure is built (~70% complete), but integration work remains. Here's exactly where to continue:
+
+**Current State:**
+- All UI pages created and routed
+- Backend routers scaffolded
+- AI/ML pipelines created (but not integrated)
+- Database schema applied
+- Authentication working
+- ~21 uncompleted items in todo.md
+
+**Your Immediate Task:**
+
+Start with **Phase A: Complete Core Workflow** (the most critical path):
+
+1. **First:** Wire ReviewDrawer to Scanner
+   - Open `client/src/pages/Scanner.tsx`
+   - Find the "Detected Items" section (around line 320)
+   - Change `<div>` to `<button>` for each item
+   - Add onClick handler that calls `setSelectedReviewItem()` and `setReviewDrawerOpen(true)`
+   - Add `<ReviewDrawer isOpen={reviewDrawerOpen} item={selectedReviewItem} onClose={() => setReviewDrawerOpen(false)} onCommit={handleCommit} />` before closing `</div>`
+   - Test: Click a detected item, drawer should open
+
+2. **Second:** Implement commit-to-inventory
+   - Open `server/pharmacy-routers.ts`
+   - Add new mutation: `inventory.create: protectedProcedure.input(...).mutation(...)`
+   - Call `createInventoryItem()` from `server/pharmacy.ts`
+   - Wire ReviewDrawer.onCommit to call this mutation
+   - Test: Commit an item, verify it appears in Inventory page
+
+3. **Third:** Load real YOLO model
+   - Download YOLOv8n.onnx from Ultralytics
+   - Save to `client/public/models/yolov8n.onnx`
+   - Uncomment line 54 in Scanner.tsx
+   - Replace mock detections with real inference
+   - Test: Point camera at medicine boxes, should detect packages
+
+**After Phase A:**
+- Follow the prioritized list in Section 4
+- Mark items as [x] in todo.md when complete
+- Save checkpoints every 2-3 completed items
+- Test each feature before moving to next
+
+**Key Resources:**
+- `ARCHITECTURE.md` - System design
+- `todo.md` - Task tracking
+- `server/pharmacy-routers.ts` - API examples
+- `client/src/pages/Scanner.tsx` - Main integration point
+- `client/src/components/ReviewDrawer.tsx` - Component to integrate
+
+**Do NOT:**
+- Modify `server/_core/` or framework internals
+- Rewrite shadcn/ui components
+- Change database schema without migration
+- Commit without testing
+- Skip checkpoints
+
+**You Got This!** The foundation is solid. Focus on integration and testing. 🚀
+
+---
+
+**Last Updated:** July 18, 2026  
+**Project Version:** 0a445ff9  
+**Next Checkpoint Target:** After Phase A completion
