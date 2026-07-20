@@ -11,26 +11,11 @@ import { PageTransition } from '../components/PageTransition';
 import { useInventoryStore, InventoryItem } from '../store/inventoryStore';
 
 import { loadYoloModel, loadPaddleOCR } from '../lib/ml';
+import { ByteTracker, TrackedObject, Detection } from '../lib/tracker';
 import Fuse from 'fuse.js';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
-
-// Helper for IoU (Intersection over Union) to track boxes between frames
-function calculateIoU(box1: {xmin: number, ymin: number, xmax: number, ymax: number}, box2: {xmin: number, ymin: number, xmax: number, ymax: number}) {
-  const xA = Math.max(box1.xmin, box2.xmin);
-  const yA = Math.max(box1.ymin, box2.ymin);
-  const xB = Math.min(box1.xmax, box2.xmax);
-  const yB = Math.min(box1.ymax, box2.ymax);
-
-  const interArea = Math.max(0, xB - xA) * Math.max(0, yB - yA);
-  if (interArea === 0) return 0;
-  
-  const box1Area = (box1.xmax - box1.xmin) * (box1.ymax - box1.ymin);
-  const box2Area = (box2.xmax - box2.xmin) * (box2.ymax - box2.ymin);
-
-  return interArea / (box1Area + box2Area - interArea);
-}
 
 // Common medicine catalog for quick selection and offline fallbacks
 const COMMON_CATALOG = [
@@ -43,21 +28,6 @@ const COMMON_CATALOG = [
   { name: "Zoloft 50mg", company: "Pfizer", barcode: "030071155913" },
   { name: "Zantac 150mg", company: "GlaxoSmithKline", barcode: "301185441521" }
 ];
-
-interface SimBox {
-  id: number;
-  label: string;
-  company: string;
-  barcode: string;
-  ymin: number;
-  xmin: number;
-  ymax: number;
-  xmax: number;
-  status: 'detecting' | 'confirmed';
-  progress: number;
-  beeped: boolean;
-  qty: number;
-}
 
 interface DatasetBox {
   id: string;
@@ -80,6 +50,16 @@ interface DatasetFrame {
   device: string;
 }
 
+interface BenchmarkMetrics {
+  inferenceTime: number;
+  fps: number;
+  detectionCount: number;
+  trackingCount: number;
+  ocrTime: number;
+  barcodeTime: number;
+  pipelineTime: number;
+}
+
 export function LiveScanner() {
   const navigate = useNavigate();
   const webcamRef = useRef<Webcam>(null);
@@ -96,6 +76,25 @@ export function LiveScanner() {
   const [isStable, setIsStable] = useState(true);
   const [motionScore, setMotionScore] = useState(0);
   const [shelfStatus, setShelfStatus] = useState<'stable' | 'moving' | 'reading'>('stable');
+  const [debugPanelEnabled, setDebugPanelEnabled] = useState(localStorage.getItem('debugPanelEnabled') === 'true');
+  const [metrics, setMetrics] = useState<BenchmarkMetrics>({
+    inferenceTime: 0,
+    fps: 0,
+    detectionCount: 0,
+    trackingCount: 0,
+    ocrTime: 0,
+    barcodeTime: 0,
+    pipelineTime: 0
+  });
+  const metricsRef = useRef<BenchmarkMetrics>({
+    inferenceTime: 0,
+    fps: 0,
+    detectionCount: 0,
+    trackingCount: 0,
+    ocrTime: 0,
+    barcodeTime: 0,
+    pipelineTime: 0
+  });
 
   // Local ML models state
   const [modelLoading, setModelLoading] = useState(false);
@@ -125,44 +124,69 @@ export function LiveScanner() {
   // Initialize YOLO and PaddleOCR on camera start
   useEffect(() => {
     let active = true;
-    if (cameraStarted && (!modelRef.current || !paddleOcrRef.current)) {
-      setModelLoading(true);
-      
-      const loadModels = async () => {
-        try {
-          const [yoloModel, ocrModel] = await Promise.all([
-            loadYoloModel(),
-            loadPaddleOCR()
-          ]);
-          
-          if (active) {
-            modelRef.current = yoloModel;
-            paddleOcrRef.current = ocrModel;
-            setModelLoading(false);
+    let modelLastModified: string | null = null;
+    let hotReloadInterval: number;
+
+    const loadModels = async (isReload = false) => {
+      try {
+        if (!isReload) setModelLoading(true);
+        const yoloModel = await loadYoloModel();
+        
+        if (active) {
+          modelRef.current = yoloModel;
+          if (!isReload && !paddleOcrRef.current) {
+            paddleOcrRef.current = await loadPaddleOCR();
           }
-        } catch (err) {
-          console.error("Failed to load local ML models", err);
-          if (active) {
-            setApiError("Failed to load local AI models. Check internet connection for initial model download.");
-            setModelLoading(false);
-          }
+          setModelLoading(false);
         }
-      };
-      
-      loadModels();
+      } catch (err) {
+        console.error("Failed to load local ML models", err);
+        if (active && !isReload) {
+          setApiError("Failed to load local AI models. Check internet connection for initial model download.");
+          setModelLoading(false);
+        }
+      }
+    };
+
+    if (cameraStarted) {
+      if (!modelRef.current || !paddleOcrRef.current) {
+        loadModels();
+      }
+
+      // Hot reload checker
+      hotReloadInterval = window.setInterval(async () => {
+        if (!active) return;
+        try {
+          const res = await fetch('/models/medicine_detector.onnx', { method: 'HEAD', cache: 'no-store' });
+          if (res.ok) {
+            const lastMod = res.headers.get('Last-Modified') || res.headers.get('ETag');
+            if (modelLastModified && lastMod && lastMod !== modelLastModified) {
+              console.log("Model file changed, hot-reloading...");
+              await loadModels(true);
+            }
+            modelLastModified = lastMod;
+          }
+        } catch (e) {
+          // Ignore network errors for the check
+        }
+      }, 5000);
     }
+    
     return () => { 
       active = false; 
+      clearInterval(hotReloadInterval);
     };
   }, [cameraStarted]);
 
   // Local state for active tracked bounding boxes
-  const [tracks, setTracks] = useState<SimBox[]>([]);
-  const tracksRef = useRef<SimBox[]>([]);
+  const [tracks, setTracks] = useState<TrackedObject[]>([]);
+  const trackerRef = useRef<ByteTracker | null>(null);
 
   useEffect(() => {
-    tracksRef.current = tracks;
-  }, [tracks]);
+    if (!trackerRef.current) {
+      trackerRef.current = new ByteTracker();
+    }
+  }, []);
 
   // Motion analyzer refs
   const lastFrameRef = useRef<ImageData | null>(null);
@@ -194,10 +218,16 @@ export function LiveScanner() {
 
   // Frame processing function
   const triggerAutomaticScan = useCallback(async () => {
-    if (!webcamRef.current || isProcessingFrame || !modelRef.current || !paddleOcrRef.current || !fuseRef.current || !codeReaderRef.current) return;
+    if (!webcamRef.current || isProcessingFrame || !modelRef.current || !paddleOcrRef.current || !fuseRef.current || !codeReaderRef.current || !trackerRef.current) return;
     
     const video = webcamRef.current.video;
     if (!video || video.readyState !== video.HAVE_ENOUGH_DATA) return;
+    
+    const pipelineStart = performance.now();
+    let inferenceTime = 0;
+    let trackingTime = 0;
+    let totalOcrTime = 0;
+    let totalBarcodeTime = 0;
     
     try {
       setIsProcessingFrame(true);
@@ -205,15 +235,14 @@ export function LiveScanner() {
       setApiError(null);
 
       // 1. Detect objects (medicine boxes) using local COCO-SSD
+      const inferenceStart = performance.now();
       const predictions = await modelRef.current.detect(video);
+      inferenceTime = performance.now() - inferenceStart;
       
       // Filter predictions with reasonable confidence
-      const validPredictions = predictions.filter(p => p.score > 0.3);
+      const validPredictions = predictions.filter((p: any) => p.score > 0.3);
 
       if (validPredictions.length > 0) {
-        let addedNew = false;
-        const newTracks: SimBox[] = [];
-        
         let datasetFrame: DatasetFrame | null = null;
         if (datasetBuilderMode) {
           const frameCanvas = document.createElement('canvas');
@@ -232,146 +261,151 @@ export function LiveScanner() {
           }
         }
 
+        const currentDetections: Detection[] = [];
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+
+        for (const pred of validPredictions) {
+          const [x, y, w, h] = pred.bbox;
+          
+          // Validate bounding box size to avoid tiny crops
+          if (w < 20 || h < 20) continue;
+          
+          // Convert to percentage coordinates (0-1000 scale) for the renderer
+          const ymin = (y / vh) * 1000;
+          const xmin = (x / vw) * 1000;
+          const ymax = ((y + h) / vh) * 1000;
+          const xmax = ((x + w) / vw) * 1000;
+
+          currentDetections.push({
+            box_2d: [ymin, xmin, ymax, xmax],
+            label: "Unknown",
+            company: "Unknown",
+            confidence: pred.score
+          });
+        }
+
+        const trackingStart = performance.now();
+        const updatedTracks = trackerRef.current.update(currentDetections);
+        trackingTime = performance.now() - trackingStart;
+        let newlyIdentified = false;
+
         const offscreen = document.createElement('canvas');
         const ctx = offscreen.getContext('2d');
         
         if (ctx) {
-          for (const pred of validPredictions) {
-            const [x, y, w, h] = pred.bbox;
-            
-            // Validate bounding box size to avoid tiny crops
-            if (w < 20 || h < 20) continue;
+          for (const track of updatedTracks) {
+            if (track.label === "Unknown" || !track.barcode) {
+              const tx = (track.box.xmin / 1000) * vw;
+              const ty = (track.box.ymin / 1000) * vh;
+              const tw = ((track.box.xmax - track.box.xmin) / 1000) * vw;
+              const th = ((track.box.ymax - track.box.ymin) / 1000) * vh;
 
-            const vw = video.videoWidth;
-            const vh = video.videoHeight;
-            
-            // Convert to percentage coordinates (0-1000 scale) for the renderer
-            const ymin = (y / vh) * 1000;
-            const xmin = (x / vw) * 1000;
-            const ymax = ((y + h) / vh) * 1000;
-            const xmax = ((x + w) / vw) * 1000;
+              if (tw < 20 || th < 20) continue;
 
-            // Tracking: Prevent double counting using IoU
-            // Check if this box overlaps significantly with any recently confirmed tracks
-            let isDuplicate = false;
-            for (const track of tracksRef.current) {
-              const iou = calculateIoU({xmin, ymin, xmax, ymax}, track);
-              if (iou > 0.5) { // 50% overlap means it's the same box
-                isDuplicate = true;
-                break;
+              offscreen.width = tw;
+              offscreen.height = th;
+              ctx.drawImage(video, tx, ty, tw, th, 0, 0, tw, th);
+              
+              const dataUrl = offscreen.toDataURL('image/jpeg', 0.9);
+
+              let currentBoxDatasetInfo: DatasetBox | null = null;
+              if (datasetBuilderMode && datasetFrame) {
+                currentBoxDatasetInfo = {
+                  id: `box_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                  xCenter: (tx + tw / 2) / vw,
+                  yCenter: (ty + th / 2) / vh,
+                  width: tw / vw,
+                  height: th / vh,
+                  confidence: track.confidence,
+                  cropDataUrl: dataUrl,
+                  className: 'medicine'
+                };
               }
-            }
 
-            if (isDuplicate) continue; // Skip processing if it's already tracked in the same spatial position
+              let matchedProduct = null;
+              let finalBarcode = undefined;
+              let finalOcrText = undefined;
 
-            offscreen.width = w;
-            offscreen.height = h;
-            ctx.drawImage(video, x, y, w, h, 0, 0, w, h);
-            
-            const dataUrl = offscreen.toDataURL('image/jpeg', 0.9);
-
-            let currentBoxDatasetInfo: DatasetBox | null = null;
-            if (datasetBuilderMode && datasetFrame) {
-              currentBoxDatasetInfo = {
-                id: `box_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-                xCenter: (x + w / 2) / vw,
-                yCenter: (y + h / 2) / vh,
-                width: w / vw,
-                height: h / vh,
-                confidence: pred.score,
-                cropDataUrl: dataUrl,
-                className: 'medicine'
-              };
-            }
-
-            let matchedProduct = null;
-            let finalBarcode = undefined;
-            let finalOcrText = undefined;
-
-            // 2. Barcode Scanning (Fastest & Most Accurate)
-            try {
-              const result = await codeReaderRef.current.decodeFromCanvas(offscreen);
-              const barcodeText = result.getText();
-              finalBarcode = barcodeText;
-              const exactMatch = COMMON_CATALOG.find(c => c.barcode === barcodeText);
-              if (exactMatch) {
-                matchedProduct = exactMatch;
-              } else {
-                // Fuzzy match just in case
-                const fuzzyResults = fuseRef.current.search(barcodeText);
-                if (fuzzyResults.length > 0 && fuzzyResults[0].score !== undefined && fuzzyResults[0].score < 0.2) {
-                  matchedProduct = fuzzyResults[0].item;
-                }
-              }
-            } catch (err) {
-              // No barcode found, proceed to OCR
-            }
-
-            // 3. OCR on the cropped box using PaddleOCR (if no barcode)
-            if (!matchedProduct) {
-              const text = await paddleOcrRef.current.recognize(dataUrl);
-              const cleanText = text.replace(/[^a-zA-Z0-9 ]/g, '').trim();
-              finalOcrText = cleanText;
-
-              if (cleanText.length >= 3) {
-                // 4. Fuzzy match the OCR text against the product catalog
-                const results = fuseRef.current.search(cleanText);
-                
-                if (results.length > 0 && results[0].score !== undefined && results[0].score < 0.4) {
-                  matchedProduct = results[0].item;
-                }
-              }
-            }
-
-            if (currentBoxDatasetInfo) {
-              currentBoxDatasetInfo.barcode = finalBarcode;
-              currentBoxDatasetInfo.ocrText = finalOcrText;
-              datasetFrame?.boxes.push(currentBoxDatasetInfo);
-            }
-
-            // 5. Gemini Fallback if local Barcode/OCR/Fuzzy match fails
-            if (!matchedProduct && !datasetBuilderMode) { // Skip Gemini if just building dataset
-                try {
-                  // Send only the cropped image to Gemini for fast extraction
-                  const res = await fetch('/api/scan-frame', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ imageBase64: dataUrl })
-                  });
-                  
-                  if (res.ok) {
-                    const text = await res.text();
-                    let data: any = {};
-                    try { data = JSON.parse(text); } catch(e) { console.warn('Non-JSON response', text.substring(0, 100)); }
-                    if (data.detections && data.detections.length > 0) {
-                      const det = data.detections[0];
-                      matchedProduct = {
-                        name: det.label || "Unknown Product",
-                        company: det.company || "Unknown Manufacturer",
-                        barcode: det.barcode || ""
-                      };
-                    }
+              // 2. Barcode Scanning
+              const barcodeStart = performance.now();
+              try {
+                const result = await codeReaderRef.current.decodeFromCanvas(offscreen);
+                const barcodeText = result.getText();
+                finalBarcode = barcodeText;
+                const exactMatch = COMMON_CATALOG.find(c => c.barcode === barcodeText);
+                if (exactMatch) {
+                  matchedProduct = exactMatch;
+                } else {
+                  const fuzzyResults = fuseRef.current.search(barcodeText);
+                  if (fuzzyResults.length > 0 && fuzzyResults[0].score !== undefined && fuzzyResults[0].score < 0.2) {
+                    matchedProduct = fuzzyResults[0].item;
                   }
-                } catch (err) {
-                  console.warn("Gemini fallback failed for crop:", err);
                 }
-            }
+              } catch (err) {}
+              totalBarcodeTime += (performance.now() - barcodeStart);
 
-            if (matchedProduct) {
-              newTracks.push({
-                id: Date.now() + Math.random(),
-                label: matchedProduct.name,
-                company: matchedProduct.company,
-                barcode: matchedProduct.barcode,
-                ymin,
-                xmin,
-                ymax,
-                xmax,
-                status: 'confirmed',
-                progress: 100,
-                beeped: true,
-                qty: 1
-              });
+              // 3. OCR
+              if (!matchedProduct) {
+                const ocrStart = performance.now();
+                const text = await paddleOcrRef.current.recognize(dataUrl);
+                const cleanText = text.replace(/[^a-zA-Z0-9 ]/g, '').trim();
+                finalOcrText = cleanText;
+
+                if (cleanText.length >= 3) {
+                  const results = fuseRef.current.search(cleanText);
+                  if (results.length > 0 && results[0].score !== undefined && results[0].score < 0.4) {
+                    matchedProduct = results[0].item;
+                  }
+                }
+                totalOcrTime += (performance.now() - ocrStart);
+              }
+
+              if (currentBoxDatasetInfo) {
+                currentBoxDatasetInfo.barcode = finalBarcode;
+                currentBoxDatasetInfo.ocrText = finalOcrText;
+                datasetFrame?.boxes.push(currentBoxDatasetInfo);
+              }
+
+              // 5. Gemini Fallback
+              if (!matchedProduct && !datasetBuilderMode) {
+                  try {
+                    const res = await fetch('/api/scan-frame', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ imageBase64: dataUrl })
+                    });
+                    
+                    if (res.ok) {
+                      const text = await res.text();
+                      let data: any = {};
+                      try { data = JSON.parse(text); } catch(e) {}
+                      if (data.detections && data.detections.length > 0) {
+                        const det = data.detections[0];
+                        matchedProduct = {
+                          name: det.label || "Unknown Product",
+                          company: det.company || "Unknown Manufacturer",
+                          barcode: det.barcode || ""
+                        };
+                      }
+                    }
+                  } catch (err) {
+                    console.warn("Gemini fallback failed for crop:", err);
+                  }
+              }
+
+              if (matchedProduct) {
+                track.label = matchedProduct.name;
+                track.company = matchedProduct.company;
+                track.barcode = matchedProduct.barcode;
+                
+                if (track.status === 'confirmed') {
+                  newlyIdentified = true;
+                }
+              }
+            } else if (track.status === 'confirmed') {
+                // If it was already identified, we don't need to re-identify, but we might beep if it newly became confirmed
+                // Actually, ByteTracker tracks frame stability. We could track which ones beeped, but for simplicity, we'll beep if a track is confirmed and newly added to the UI.
             }
           }
         }
@@ -381,29 +415,29 @@ export function LiveScanner() {
           setDatasetCount(datasetFramesRef.current.length);
         }
 
-        if (newTracks.length > 0) {
-          setTracks(prev => {
-            const updated = [...prev];
-            newTracks.forEach(nt => {
-              // Extra safety check against duplicates across the new batch
-              const alreadyExists = updated.some(track => 
-                (nt.barcode && track.barcode === nt.barcode) || 
-                track.label.toLowerCase() === nt.label.toLowerCase() ||
-                calculateIoU(nt, track) > 0.5 // Also spatial check
-              );
-              if (!alreadyExists) {
-                addedNew = true;
-                updated.push(nt);
-              }
-            });
-            return updated;
-          });
+        // Just update React state with the tracked objects
+        // We only render confirmed ones or detecting ones? We can render all of them.
+        setTracks([...updatedTracks]);
 
-          if (addedNew) {
-            playScanBeep();
-          }
+        // Simple beep logic: if tracks list grows in confirmed items, we could beep.
+        // But ByteTracker handles this. We'll just play beep if newlyIdentified is true.
+        if (newlyIdentified) {
+          playScanBeep();
         }
       }
+      
+      const pipelineTime = performance.now() - pipelineStart;
+      metricsRef.current = {
+        inferenceTime,
+        fps: 0, // Set elsewhere in the render loop
+        detectionCount: validPredictions.length,
+        trackingCount: (trackerRef.current?.tracks || []).length,
+        ocrTime: totalOcrTime,
+        barcodeTime: totalBarcodeTime,
+        pipelineTime
+      };
+      setMetrics({...metricsRef.current});
+
     } catch (err: any) {
       console.error("Frame scan failed:", err);
       setApiError(err.message || "Local ML processing failed. Please try again.");
@@ -501,7 +535,9 @@ export function LiveScanner() {
       const now = performance.now();
       frameCount++;
       if (now - lastTime >= 1000) {
-        setFps(Math.min(60, Math.max(20, frameCount)));
+        const calculatedFps = Math.min(60, Math.max(20, frameCount));
+        setFps(calculatedFps);
+        metricsRef.current.fps = calculatedFps;
         frameCount = 0;
         lastTime = now;
       }
@@ -522,36 +558,40 @@ export function LiveScanner() {
 
           // Draw custom styled bounding boxes
           tracks.forEach(track => {
-            const ymin = (track.ymin / 1000) * canvas.height;
-            const xmin = (track.xmin / 1000) * canvas.width;
-            const ymax = (track.ymax / 1000) * canvas.height;
-            const xmax = (track.xmax / 1000) * canvas.width;
+            const ymin = (track.box.ymin / 1000) * canvas.height;
+            const xmin = (track.box.xmin / 1000) * canvas.width;
+            const ymax = (track.box.ymax / 1000) * canvas.height;
+            const xmax = (track.box.xmax / 1000) * canvas.width;
             const width = xmax - xmin;
             const height = ymax - ymin;
 
             ctx.lineWidth = 3;
-            ctx.strokeStyle = '#22C55E'; // Green
-            ctx.fillStyle = 'rgba(34, 197, 94, 0.12)';
+            // Use yellow for detecting, green for confirmed
+            const color = track.status === 'confirmed' ? '#22C55E' : '#EAB308';
+            ctx.strokeStyle = color;
+            ctx.fillStyle = track.status === 'confirmed' ? 'rgba(34, 197, 94, 0.12)' : 'rgba(234, 179, 8, 0.12)';
 
             // Draw clean rounded box path
             ctx.strokeRect(xmin, ymin, width, height);
             ctx.fillRect(xmin, ymin, width, height);
 
             // Bounding Box Label tag
-            const labelText = `${track.label}`;
+            const labelText = `ID:${track.id} ${track.label}`;
             ctx.font = 'bold 12px sans-serif';
             const textWidth = ctx.measureText(labelText).width;
 
-            ctx.fillStyle = '#22C55E';
+            ctx.fillStyle = color;
             ctx.fillRect(xmin - 1.5, ymin - 22, textWidth + 12, 22);
 
             ctx.fillStyle = '#000000';
             ctx.fillText(labelText, xmin + 5, ymin - 7);
 
             // Quantity text
-            ctx.font = 'bold 10px sans-serif';
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText(`QTY: ${track.qty} (CONFIRMED)`, xmin + 4, ymax - 8);
+            if (track.status === 'confirmed') {
+              ctx.font = 'bold 10px sans-serif';
+              ctx.fillStyle = '#ffffff';
+              ctx.fillText(`QTY: ${track.qty} (CONFIRMED)`, xmin + 4, ymax - 8);
+            }
           });
         }
       }
@@ -755,6 +795,32 @@ export function LiveScanner() {
         ref={canvasRef}
         className="absolute inset-0 w-full h-full z-10 pointer-events-none"
       />
+
+      {/* Performance Debug Overlay */}
+      {debugPanelEnabled && (
+        <div className="absolute top-16 left-4 z-50 bg-black/80 backdrop-blur-md rounded-xl p-3 border border-white/10 text-white font-mono text-[10px] w-64 shadow-2xl pointer-events-none">
+          <div className="flex items-center justify-between border-b border-white/20 pb-1.5 mb-1.5">
+            <span className="font-bold text-blue-400">BENCHMARK (v12)</span>
+            <span className={fps >= 24 ? "text-green-400" : "text-amber-400"}>{fps} FPS</span>
+          </div>
+          <div className="space-y-1">
+            <div className="flex justify-between"><span>Detector Load:</span> <span className="text-zinc-300">{metrics.inferenceTime.toFixed(1)}ms</span></div>
+            <div className="flex justify-between"><span>Detections:</span> <span className="text-zinc-300">{metrics.detectionCount}</span></div>
+            <div className="flex justify-between"><span>Tracker Load:</span> <span className="text-zinc-300">{metrics.trackingCount} objs</span></div>
+            <div className="flex justify-between"><span>Barcode Time:</span> <span className="text-zinc-300">{metrics.barcodeTime.toFixed(1)}ms</span></div>
+            <div className="flex justify-between"><span>OCR Time:</span> <span className="text-zinc-300">{metrics.ocrTime.toFixed(1)}ms</span></div>
+            <div className="flex justify-between border-t border-white/10 pt-1 mt-1 font-bold">
+              <span className="text-purple-400">Pipeline Total:</span> 
+              <span className="text-purple-400">{metrics.pipelineTime.toFixed(1)}ms</span>
+            </div>
+            <div className="text-[9px] text-zinc-400 mt-2 border-t border-white/10 pt-1.5 space-y-0.5">
+              <div className="flex justify-between"><span>Model:</span> <span className="text-zinc-300">{modelRef.current?.name || "Initializing..."}</span></div>
+              <div className="flex justify-between"><span>Version:</span> <span className="text-zinc-300">{modelRef.current?.version || "Unknown"}</span></div>
+              <div className="flex justify-between"><span>Backend:</span> <span className="text-zinc-300">{modelRef.current?.backend || "Unknown"}</span></div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Frame boundary target overlay (only when inactive) */}
       <AnimatePresence>

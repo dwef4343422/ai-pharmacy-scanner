@@ -10,6 +10,7 @@ import { Inventory } from './pages/Inventory';
 import { History } from './pages/History';
 import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
+import { ModelStatus } from './pages/ModelStatus';
 import { DatasetManager } from './pages/DatasetManager';
 
 function AnimatedRoutes() {
@@ -34,6 +35,7 @@ function AnimatedRoutes() {
           <Route path="/history" element={<History />} />
           <Route path="/dataset" element={<DatasetManager />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/settings/model" element={<ModelStatus />} />
         </Route>
         
         {/* Fallback */}

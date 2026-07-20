@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PageTransition } from '../components/PageTransition';
-import { User, Moon, LogOut, Database, Shield, ScanText } from 'lucide-react';
+import { User, Moon, LogOut, Database, Shield, ScanText, Cpu } from 'lucide-react';
 import { useTheme } from '../theme/ThemeProvider';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
@@ -10,9 +10,16 @@ export function Settings() {
   const navigate = useNavigate();
   const [ocrEngine, setOcrEngine] = useState(localStorage.getItem('ocrEngine') || 'gemini');
   const [showOcrOptions, setShowOcrOptions] = useState(false);
+  const [debugPanelEnabled, setDebugPanelEnabled] = useState(localStorage.getItem('debugPanelEnabled') === 'true');
 
   const toggleTheme = () => {
     setTheme(theme === 'dark' ? 'light' : 'dark');
+  };
+
+  const toggleDebugPanel = () => {
+    const newVal = !debugPanelEnabled;
+    setDebugPanelEnabled(newVal);
+    localStorage.setItem('debugPanelEnabled', newVal.toString());
   };
 
   const handleLogout = () => {
@@ -111,7 +118,7 @@ export function Settings() {
               </AnimatePresence>
             </div>
 
-            <div className="p-4 flex items-center justify-between">
+            <div className="p-4 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800">
               <div className="flex items-center space-x-3">
                 <div className="w-8 h-8 bg-zinc-100 dark:bg-zinc-800 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300">
                   <Database size={18} />
@@ -119,6 +126,40 @@ export function Settings() {
                 <span className="font-medium text-zinc-900 dark:text-white text-lg">ERP Integration</span>
               </div>
               <span className="text-sm text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded-md font-medium">Coming Soon</span>
+            </div>
+
+            <button 
+              onClick={() => navigate('/settings/model')}
+              className="w-full p-4 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 text-left active:bg-zinc-50 dark:active:bg-zinc-800/50 transition-colors"
+            >
+              <div className="flex items-center space-x-3">
+                <div className="w-8 h-8 bg-zinc-100 dark:bg-zinc-800 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300">
+                  <Cpu size={18} />
+                </div>
+                <span className="font-medium text-zinc-900 dark:text-white text-lg">Model Status</span>
+              </div>
+            </button>
+
+            <div className="p-4 flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="w-8 h-8 bg-zinc-100 dark:bg-zinc-800 rounded-lg flex items-center justify-center text-zinc-600 dark:text-zinc-300">
+                  <ScanText size={18} />
+                </div>
+                <span className="font-medium text-zinc-900 dark:text-white text-lg">Performance Debug Panel</span>
+              </div>
+              
+              {/* iOS style toggle */}
+              <button 
+                onClick={toggleDebugPanel}
+                className={`w-14 h-8 rounded-full p-1 transition-colors ${debugPanelEnabled ? 'bg-green-500' : 'bg-zinc-300 dark:bg-zinc-700'}`}
+              >
+                <motion.div 
+                  layout
+                  className="w-6 h-6 bg-white rounded-full shadow-sm"
+                  animate={{ x: debugPanelEnabled ? 24 : 0 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                />
+              </button>
             </div>
           </div>
         </div>
